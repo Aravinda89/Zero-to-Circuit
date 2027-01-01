@@ -24,7 +24,7 @@
   // cj is a stray capacitance at both junctions. It is larger than in a real part, which slows the
   // switching enough for the solver to follow it, but still far too small to see in these circuits.
   const BJT = { is: 1e-14, bf: 180, br: 4, bv: 7, cj: 2e-10 };
-  const FET = { vt: 1.8, k: 5 };
+  const FET = { vt: 1.8, k: 5, cj: 5e-10 };  // cj: a drain with nothing connected still has somewhere to keep its charge
 
   const ex = x => (x > 60 ? Math.exp(60) * (1 + x - 60) : Math.exp(x));
 
@@ -148,6 +148,8 @@
           const f = fet(gs, ds);
           this.tg(d, e, g, e, f.gm); this.g(d, e, f.gd);
           this.cur(d, e, f.i - f.gm * gs - f.gd * ds);
+          const gj = FET.cj / dt;
+          this.g(d, e, gj); this.cur(e, d, gj * (s.qd || 0));
           break;
         }
         case 'MIC': {
@@ -219,6 +221,8 @@
     }
 
     step(dt, depth = 0) {
+      if (!depth) this.tries = 0;
+      this.tries++;
       const keep = this.v.slice();
       const memo = this.parts.map(p => ({ ...p.s }));
       const { N } = this;
@@ -240,7 +244,7 @@
         // Not settled while a junction is still being held back by the limiter.
         if (worst < 2e-6 && it > 0 && this.held < 1e-5) { ok = true; break; }
       }
-      if (!ok && depth < 10) {            // too sharp a change: take it in four smaller steps
+      if (!ok && depth < 10 && this.tries < 400) { // too sharp a change: take it in four smaller steps, but never without end
         this.v.set(keep);
         this.parts.forEach((p, k) => { p.s = memo[k]; });
         for (let k = 0; k < 4; k++) this.step(dt / 4, depth + 1);
@@ -303,7 +307,8 @@
           p.i = ic; ip[1] = ib; ip[2] = ic; ip[0] = -ib - ic; break;
         }
         case 'NMOS': {
-          const i = fet(v[n[0]] - v[n[2]], v[n[1]] - v[n[2]]).i;
+          const ds = v[n[1]] - v[n[2]], i = fet(v[n[0]] - v[n[2]], ds).i + FET.cj * (ds - (s.qd || 0)) / dt;
+          s.qd = ds;
           p.i = i; ip[0] = 0; ip[1] = i; ip[2] = -i; break;
         }
         case 'MIC': two(p.idc * (1 + (p.sig || 0)) * Math.tanh(d / 0.5)); break;

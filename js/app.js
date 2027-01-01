@@ -12,23 +12,25 @@
   const KEY = 'zero-to-circuit';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* storage may be blocked */ }
-  for (const k of ['done', 'have', 'read', 'step', 'solder']) if (!saved[k] || typeof saved[k] !== 'object') saved[k] = {};
+  for (const k of ['done', 'have', 'read', 'step', 'solder', 'proof', 'own', 'test']) if (!saved[k] || typeof saved[k] !== 'object') saved[k] = {};
   if (saved.npn !== 'CBE') saved.npn = 'EBC';
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* carry on without saving */ } };
 
   // --- a running circuit --------------------------------------------------------------
   class Bench {
     constructor(l) {
-      this.l = l; this.mods = {}; this.ctl = { ...(l.ctl || {}) }; this.upto = Infinity;
+      this.l = l; this.mods = {}; this.hidden = null; this.ctl = { ...(l.ctl || {}) }; this.upto = Infinity;
       this.phase = {}; this.spin = 0; this.gov = 1; this.left = 0; this.hot = {}; this.notes = new Map();
-      this.sn = Z.schematicNets(l); this.plan = Z.flowPlan(this.sn).plan;
+      // The blank board has no schematic.
+      this.sn = l.sch ? Z.schematicNets(l) : { pins: [], pts: new Map(), edges: [], nets: new Z.Nets() };
+      this.plan = l.sch ? Z.flowPlan(this.sn).plan : [];
       this.rebuild();
       // Slow circuits open already warmed up, instead of making the visitor wait for them.
       for (const [id, s] of Object.entries(l.start || {})) Object.assign(this.byId.get(id).s, s);
     }
     rebuild() {
       const old = this.parts || [];
-      const b = Z.build(this.l, this.mods, this.upto);
+      const b = Z.build(this.l, { ...this.mods, ...this.hidden }, this.upto);   // hidden: a fault the learner has to find
       this.c = new Z.Circuit(b.parts, b.nodes);
       for (const p of b.parts) {
         const o = old.find(q => q.id === p.id), f = !!(this.mods[p.id] && this.mods[p.id].flip);
@@ -129,10 +131,11 @@
   // --- drawing the live state onto an svg ------------------------------------------------
   function paint(b, svg, real) {
     if (!svg) return;
-    if (svg.classList.contains('sch')) return paintSch(b, svg, real);
+    if (svg.classList.contains('sch')) return b.hidden ? undefined : paintSch(b, svg, real);   // while looking for a fault, the schematic is a plan on paper
     if (svg.$b !== b || !svg.$r) { svg.$b = b; svg.$r = $$('.part', svg).map(g => ({ g, id: g.dataset.p, k: n => $('.' + n, g) })).map(o => ({ ...o, glow: o.k('glow'), core: o.k('core'), cap: o.k('cap'), knob: o.k('knob'), spin: o.k('spin'), waves: o.k('waves'), finger: o.k('finger'), spark: o.k('spark'), wand: o.k('wand'), heat: o.k('heat') })); }
     for (const o of svg.$r) {
-      const p = b.byId.get(o.id);
+      // A hidden dead button or knob still moves, or it would give itself away.
+      const p = b.byId.get(o.id) || (b.hidden && b.hidden[o.id] ? { on: !!b.ctl[o.id], k: b.ctl[o.id] === undefined ? 0.5 : b.ctl[o.id], s: { e: 0 }, lum: 0 } : undefined);
       if (o.glow) { const q = p ? clamp(Math.sqrt(p.lum / 0.015), 0, 1.15) : 0; o.glow.setAttribute('opacity', (q * 0.9).toFixed(3)); o.core.setAttribute('opacity', Math.min(1, q).toFixed(3)); }
       if (!p) continue;
       if (o.cap) o.cap.setAttribute('transform', p.on ? 'translate(0 2)' : ''), o.cap.style.filter = p.on ? 'brightness(.78)' : '';
@@ -257,14 +260,98 @@
       </div></section>
       ${Z.LEVELS.map(v => `<section class="band level ${v.id}" id="${v.id === 'fun' ? 'fun-projects' : v.id + '-projects'}"><div class="wrap"><header><h2>${v.name}</h2><p>${v.text}</p></header>
         <ul class="cards">${v.lessons.map(lesson).map(q => `<li><a href="#${q.id}"><div class="thumb">${D.breadboard(q, { npn: saved.npn, still: true }).replace(/<defs>.*?<\/defs>/s, '')}</div>
-          <h3>${num(q)}${q.title}</h3><p>${q.goal}</p><p class="state">${saved.done[q.id] ? '<b>Built</b>' : ''}${kit ? (missing(q) ? `${missing(q)} part${missing(q) > 1 ? 's' : ''} to get` : 'You have all the parts') : `${q.parts.filter(p => p.type !== 'W').length} parts`}</p></a></li>`).join('')}</ul></div></section>`).join('')}`;
+          <h3>${num(q)}${q.title}</h3><p>${q.goal}</p><p class="state">${saved.done[q.id] ? '<b>Built</b>' : ''}${prove.score(q) ? `<b>${prove.score(q)} of 3 checks</b>` : ''}${kit ? (missing(q) ? `${missing(q)} part${missing(q) > 1 ? 's' : ''} to get` : 'You have all the parts') : `${q.parts.filter(p => p.type !== 'W').length} parts`}</p></a></li>`).join('')}</ul></div></section>`).join('')}
+      <section class="band mat end"><div class="wrap"><div><h2>Prove your mastery</h2><p>Every project ends with three checks: calculate, find a fault and change the circuit. After that come four designs of your own and a final test.</p></div><p class="row"><a class="btn main" href="#mastery">See your progress</a><a class="btn ghost" href="#own">Blank board</a></p></div></section>`;
     live = { b, svg: $('#hero svg') };
     for (const s of $$('.thumb svg')) { s.setAttribute('aria-hidden', 'true'); s.removeAttribute('role'); }
   }
 
+  // --- controls, meter and probes: shared by the project pages and the blank board ------------------------
+  const HOLD = ['SW', 'TOUCH', 'LOOP'];
+  function ctlRow(l, b, p) {
+    const c = b.ctl[p.id], nm = (l.names && l.names[p.id]) || '';
+    const range = (lab, min, max, step, v, show) => `<label class="range" for="c-${p.id}"><span>${lab}</span><output id="o-${p.id}">${show}</output><input type="range" id="c-${p.id}" data-c="${p.id}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
+    switch (p.type) {
+      case 'SW': return `<button class="hold" data-hold="${p.id}">${nm && nm.length === 1 ? nm : nm ? `Hold to ${nm.toLowerCase()}` : 'Hold the button'}</button>`;
+      case 'TOUCH': return `<button class="hold" data-hold="${p.id}">Touch the pads</button>`;
+      case 'LOOP': return `<button class="hold" data-hold="${p.id}">Touch the track</button>`;
+      case 'POT': return range('Knob', 0, 100, 1, Math.round((c === undefined ? 0.5 : c) * 100), '');
+      case 'LDR': return range('Light on the sensor', 0, 100, 1, Math.round(Math.log10(c) / 3 * 100), '');
+      case 'NTC': return range('Sensor temperature', 0, 60, 0.5, c, '');
+      case 'MIC': return range('Loudness', 0, 100, 1, c * 100, '');
+      case 'BAT': return l.batCtl ? range('Battery voltage', l.batCtl[0], l.batCtl[1], 0.1, c, '') : '';
+      default: return '';
+    }
+  }
+  function controlRows(l, b) {
+    const rows = l.parts.map(p => ctlRow(l, b, p)).filter(Boolean), holds = l.parts.filter(p => HOLD.includes(p.type)).length;
+    return rows.length ? `<section><h2>Controls</h2><div class="ctl ${holds > 2 ? 'keys' : ''}">${rows.join('')}</div>${holds ? `<label class="check" for="latch"><input type="checkbox" id="latch"> Keep it pressed</label>` : ''}</section>` : '';
+  }
+  const word = (p, v) => ({ POT: Math.round(v * 100) + ' %', LDR: `${v < 10 ? v.toFixed(1) : Math.round(v)} lux, ${D.fmt('R', Z.ldrOhms(v))}`, NTC: `${v} °C, ${D.fmt('R', Z.ntcOhms(v))}`, MIC: v ? Math.round(v * 30) + ' mV' : 'Silent', BAT: (+v).toFixed(1) + ' V' })[p.type];
+  const toCtl = (p, x) => (p.type === 'POT' || p.type === 'MIC' ? x / 100 : p.type === 'LDR' ? Math.pow(10, x / 100 * 3) : +x), fromCtl = (p, v) => (p.type === 'POT' || p.type === 'MIC' ? v * 100 : p.type === 'LDR' ? Math.log10(v) / 3 * 100 : v);
+  /* Makes the buttons and sliders in the panel work. */
+  function controls(b, stage) {
+    const part = id => b.l.parts.find(p => p.id === id), latch = $('#latch');
+    let down = null;
+    const press = (id, on) => { b.set(id, on ? 1 : 0); $$(`[data-hold="${id}"]`).forEach(x => x.classList.toggle('down', on)); };
+    const hold = id => { if (latch && latch.checked) press(id, !b.ctl[id]); else { press(id, true); down = id; } };
+    const release = () => { if (down && !(latch && latch.checked)) press(down, false); down = null; };
+    if (latch) latch.onchange = () => { if (!latch.checked) b.l.parts.forEach(p => b.ctl[p.id] === 1 && HOLD.includes(p.type) && press(p.id, false)); };
+    $$('[data-hold]').forEach(x => {
+      x.onpointerdown = e => { e.preventDefault(); x.focus(); hold(x.dataset.hold); };
+      x.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); hold(x.dataset.hold); } };
+      x.onkeyup = e => { if (e.key === ' ' || e.key === 'Enter') release(); };
+      x.onblur = release; x.oncontextmenu = e => e.preventDefault();
+    });
+    function slider(p, v) {
+      b.set(p.id, v); const o = $('#o-' + p.id); if (o) o.textContent = word(p, v);
+      if (p.type === 'LDR') stage.style.setProperty('--dark', clamp(70 - Math.log10(v) * 30, 0, 70) + '%');
+    }
+    $$('[data-c]').forEach(x => { const p = part(x.dataset.c); x.oninput = () => slider(p, toCtl(p, +x.value)); slider(p, b.ctl[p.id] === undefined ? toCtl(p, +x.value) : b.ctl[p.id]); });
+    function setCtl(c) {
+      for (const id in c) {
+        const p = part(id);
+        if (HOLD.includes(p.type)) { if (latch) latch.checked = !!c[id]; press(id, !!c[id]); } else { slider(p, c[id]); const x = $('#c-' + id); if (x) x.value = fromCtl(p, c[id]); }
+      }
+    }
+    return { press, hold, release, setCtl };
+  }
+  function probeSvg(b) {
+    const one = (h, c, d) => { const q = Z.hole(h), u = q.y < 100 ? 1 : -1; return `<g pointer-events="none" stroke-linecap="round"><path d="M${q.x} ${q.y}l${10 * d} ${14 * u}" stroke="#8f9a9f" stroke-width="4.5"/><path d="M${q.x + 10 * d} ${q.y + 14 * u}l${30 * d} ${42 * u}" stroke="#0006" stroke-width="14"/><path d="M${q.x + 10 * d} ${q.y + 14 * u}l${30 * d} ${42 * u}" stroke="${c}" stroke-width="11"/></g>`; };
+    return one(b.black, '#22292c', 1) + one(b.probe, '#e0302a', 1);
+  }
+  /* The hole closest to where the board was pressed. */
+  function nearest(svg, e) {
+    const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    let best = null, d = 400;
+    for (const r in Z.ROW_Y) { const c = clamp(Math.round((q.x - Z.X0) / Z.P), 1, Z.COLS), k = (Z.X0 + c * Z.P - q.x) ** 2 + (Z.ROW_Y[r] - q.y) ** 2; if (k < d) { d = k; best = r + c; } }
+    return best;
+  }
+  function showMeter(b) {
+    // A DC meter shows the average. Fast waves need a steadier one than slow circuits do.
+    const v = b.meter, at = b.probe + b.black, fresh = live.at !== at || !Number.isFinite(live.avg);
+    live.at = at;
+    live.avg = fresh || (b.l.rate >= 1 && Math.abs(v - live.avg) > 1.5) ? v : live.avg + (v - live.avg) * (b.l.rate < 1 ? 0.06 : 0.25);
+    live.volt.textContent = Number.isFinite(live.avg) ? (Math.abs(live.avg) < 0.005 ? 0 : live.avg).toFixed(2) : '– –';
+  }
+  /* Current and voltage of the selected part. */
+  function showNow(b, id) {
+    const now = $('#now'), p = id && b.byId.get(id); if (!now) return;
+    const amp = i => (Math.abs(i) < 1e-6 ? '0 mA' : Math.abs(i) < 1e-4 ? (i * 1e6).toFixed(1) + ' µA' : (i * 1e3).toFixed(Math.abs(i) < 0.01 ? 2 : 1) + ' mA');
+    now.textContent = !p ? '' : p.n.length === 2 ? `${Math.abs(b.c.v[p.n[0]] - b.c.v[p.n[1]]).toFixed(2)} V across it, ${amp(Math.abs(p.a[0]))} through it` : p.type === 'NPN' ? `Base ${amp(p.a[1])}, collector ${amp(p.a[2])}` : p.type === 'SW' ? (p.on ? 'Closed' : 'Open') : '';
+  }
+  function soundButton(box, loud) {
+    box.innerHTML = loud ? '<button class="btn wide" id="snd"></button>' : ''; if (!loud) return;
+    const x = $('#snd'), show = () => { x.textContent = audio.on ? 'Turn sound off' : 'Turn sound on'; x.setAttribute('aria-pressed', audio.on); };
+    x.onclick = () => { sound(!audio.on); show(); }; show();
+  }
+  function showNotes(b) {
+    const w = [...b.notes.values()].map(t => `<p>${t}</p>`).join('');
+    if (w !== live.shown) { live.shown = w; live.warn.innerHTML = w; }
+  }
+
   // --- a project page ----------------------------------------------------------------------------------
-  const KIT_R = [10, 22, 47, 100, 150, 220, 330, 470, 680, 1e3, 1200, 1500, 2200, 2700, 3300, 4700, 6800, 1e4, 1.8e4, 2.2e4, 3.3e4, 4.7e4, 6.8e4, 1e5, 2.2e5, 4.7e5, 1e6];
-  const KIT_C = [1e-6, 2.2e-6, 4.7e-6, 1e-5, 2.2e-5, 4.7e-5, 1e-4, 2.2e-4, 4.7e-4, 1e-3], KIT_CC = [1e-9, 1e-8, 2.2e-8, 4.7e-8, 1e-7, 2.2e-7], KIT_P = [1e3, 5e3, 1e4, 5e4, 1e5];
+  const { R: KIT_R, C: KIT_C, CC: KIT_CC, POT: KIT_P } = Z.KIT;
 
   function solderSteps(l) {
     const [a, b] = D.span(l), n = b - a + 1, g = (t, ps, x) => ps.length ? [{ t, x, hi: ps.map(p => p.id), side: 'top', list: ps.filter(p => p.type !== 'W').map(p => D.describe(p, saved.npn, l.names)) }] : [];
@@ -283,7 +370,8 @@
     ];
   }
 
-  function project(l) {
+  /* test: { title, text, fault, answer } turns the page into one question of the final test. */
+  function project(l, test) {
     const b = new Bench(l), L = Z.LESSONS, prev = L[l.no - 2], next = L[l.no], steps = solderSteps(l);
     const exp = Z.EXPECTED[l.id] || [], reads = saved.read[l.id] || (saved.read[l.id] = []);
     const S = { tab: 'bb', stepping: false, step: clamp(saved.step[l.id] || 0, 0, l.parts.length - 1), sstep: clamp(saved.solder[l.id] || 0, 0, steps.length - 1), side: null, arm: null, sel: null };
@@ -291,37 +379,22 @@
     const red0 = b.holeOf(l.measure[0].red), black0 = 'B-3';
     b.probe = red0; b.black = l.parts.some(p => p.at.includes(black0)) ? 'B-4' : black0;
 
-    const ctlRow = p => {
-      const c = b.ctl[p.id], nm = (l.names && l.names[p.id]) || '';
-      const range = (lab, min, max, step, v, show) => `<label class="range" for="c-${p.id}"><span>${lab}</span><output id="o-${p.id}">${show}</output><input type="range" id="c-${p.id}" data-c="${p.id}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
-      switch (p.type) {
-        case 'SW': return `<button class="hold" data-hold="${p.id}">${nm && nm.length === 1 ? nm : nm ? `Hold to ${nm.toLowerCase()}` : 'Hold the button'}</button>`;
-        case 'TOUCH': return `<button class="hold" data-hold="${p.id}">Touch the pads</button>`;
-        case 'LOOP': return `<button class="hold" data-hold="${p.id}">Touch the track</button>`;
-        case 'POT': return range('Knob', 0, 100, 1, Math.round((c === undefined ? 0.5 : c) * 100), '');
-        case 'LDR': return range('Light on the sensor', 0, 100, 1, Math.round(Math.log10(c) / 3 * 100), '');
-        case 'NTC': return range('Sensor temperature', 0, 60, 0.5, c, '');
-        case 'MIC': return range('Loudness', 0, 100, 1, c * 100, '');
-        case 'BAT': return l.batCtl ? range('Battery voltage', l.batCtl[0], l.batCtl[1], 0.1, c, '') : '';
-        default: return '';
-      }
-    };
-    const rows = l.parts.map(ctlRow).filter(Boolean), holds = l.parts.filter(p => ['SW', 'TOUCH', 'LOOP'].includes(p.type)).length;
+    const T = test || null, P = prove, rows = controlRows(l, b);
 
     view.innerHTML = `
       <section class="band mat bench"><div class="wrap">
-        <header class="title"><div><h1>${l.title}</h1><p>${l.goal}</p></div>
-          <nav aria-label="Other projects">${prev ? `<a href="#${prev.id}">Previous: ${prev.title}</a>` : ''}${next ? `<a href="#${next.id}">Next: ${next.title}</a>` : ''}</nav></header>
+        <header class="title"><div><h1>${T ? T.title : l.title}</h1><p>${T ? T.text : l.goal}</p></div>${T ? '</header>' : `
+          <nav aria-label="Other projects">${prev ? `<a href="#${prev.id}">Previous: ${prev.title}</a>` : ''}${next ? `<a href="#${next.id}">Next: ${next.title}</a>` : ''}</nav></header>`}
         <div class="work">
           <div class="left">
-            <div class="tabs" role="tablist" aria-label="Views">${[['bb', 'Breadboard'], ['sch', 'Schematic'], ['pb', 'Solder it']].map(([k, t]) => `<button role="tab" id="tab-${k}" data-tab="${k}">${t}</button>`).join('')}</div>
+            <div class="tabs" role="tablist" aria-label="Views">${[['bb', 'Breadboard'], ['sch', 'Schematic'], ['pb', 'Solder it']].slice(0, T ? 2 : 3).map(([k, t]) => `<button role="tab" id="tab-${k}" data-tab="${k}">${t}</button>`).join('')}</div>
             <div class="steps" id="steps"></div>
             <div class="stage" id="stage"></div>
           </div>
           <aside class="panel" id="panel">
             <div id="warn" role="status" aria-live="polite"></div>
-            ${rows.length ? `<section><h2>Controls</h2><div class="ctl ${holds > 2 ? 'keys' : ''}">${rows.join('')}</div>${holds ? `<label class="check" for="latch"><input type="checkbox" id="latch"> Keep it pressed</label>` : ''}</section>` : ''}
-            ${loud ? '<button class="btn wide" id="snd" aria-pressed="false">Turn sound on</button>' : ''}
+            ${rows}
+            <div id="sndbox" ${loud ? '' : 'hidden'}></div>
             <section class="meter"><h2>Multimeter</h2><div class="lcd"><output id="volt">0.00</output><span>V ⎓</span></div>
               <div class="row"><button data-arm="red" aria-pressed="false"><i class="red"></i><span id="p-red"></span></button><button data-arm="black" aria-pressed="false"><i></i><span id="p-black"></span></button></div><p class="small" id="armsay">Press a probe, then a hole on the board.</p></section>
             ${l.scope.length ? `<section><h2>Graph</h2><canvas id="scope" role="img" aria-label="Voltage over time"></canvas><p class="legend">${l.scope.map((s, k) => `<span class="ch${k + 1}">${s.name}</span>`).join('')}<span class="chp" id="chp">Red probe</span></p>${l.rate < 1 ? `<p class="small">Slowed down ${Math.round(1 / l.rate)} times so that you can follow it.</p>` : ''}</section>` : ''}
@@ -329,7 +402,7 @@
           </aside>
         </div></div></section>
 
-      <section class="band"><div class="wrap two">
+      ${T ? '' : `<section class="band"><div class="wrap two">
         <div><h2>How it works</h2>${l.how.map(t => `<p>${t}</p>`).join('')}
           <h2>The numbers</h2><dl class="sums">${l.sums.map(([a, c]) => `<div><dt>${a}</dt><dd>${c}</dd></div>`).join('')}</dl></div>
         <div><h2>What you need</h2><ul class="need">${needs(l).map(x => { const [a, c] = SHOP[x.p.type](x.p); return `<li class="${saved.have[x.k] ? 'got' : ''}"><b>${x.n} ×</b> ${a}<span>${x.ids.join(', ')}. ${c}</span></li>`; }).join('')}<li><b>${l.parts.filter(p => p.type === 'W').length} ×</b> Jumper wires<span>Plus a breadboard with at least 30 columns</span></li></ul></div>
@@ -345,15 +418,17 @@
         <div><h2>If yours does not work</h2>${l.trouble.map(([a, c]) => `<details><summary>${a}</summary><p>${c}</p></details>`).join('')}<p class="small">More help in the <a href="#bench">Bench guide</a>.</p></div>
       </div></section>
 
+      ${P.checksHtml(l)}
+
       <section class="band mat end"><div class="wrap"><div><h2>${saved.done[l.id] ? 'Built. Well done.' : 'Finished building?'}</h2><p>${l.solder}</p></div>
-        <p class="row"><button class="btn main" id="done">${saved.done[l.id] ? 'Mark as not built' : 'Mark as built'}</button>${next ? `<a class="btn ghost" href="#${next.id}">Next: ${next.title}</a>` : '<a class="btn ghost" href="#">All projects</a>'}</p></div></section>`;
+        <p class="row"><button class="btn main" id="done">${saved.done[l.id] ? 'Mark as not built' : 'Mark as built'}</button>${next ? `<a class="btn ghost" href="#${next.id}">Next: ${next.title}</a>` : '<a class="btn ghost" href="#mastery">Prove your mastery</a>'}</p></div></section>`}`;
 
     const stage = $('#stage'), cv = $('#scope');
     live = { b, cv, svg: null, volt: $('#volt'), warn: $('#warn'), ui: refresh };
 
     // ---- stage
     function draw() {
-      const o = { mods: b.mods, npn: saved.npn }, keep = stage.scrollLeft;
+      const o = { mods: S.fault && S.tab === 'bb' && S.fault.x !== 'gone' ? { [S.fault.id]: { value: S.fault.x } } : b.mods, npn: saved.npn }, keep = stage.scrollLeft;
       if (S.tab === 'bb') { if (S.stepping) { o.upto = S.step + 1; o.hi = l.parts[S.step].id; } stage.innerHTML = D.breadboard(l, o); }
       else if (S.tab === 'sch') stage.innerHTML = D.schematic(l, o);
       else { const s = steps[S.sstep]; stage.innerHTML = D.solderboard(l, { npn: saved.npn, hi: s.hi, side: S.side || s.side }); }
@@ -369,7 +444,12 @@
     function change() { b.rebuild(); draw(); inspect(); }
 
     function stepbar() {
-      const box = $('#steps');
+      const box = $('#steps'), F = S.fault;
+      if (F && S.tab !== 'pb') {
+        const two = F.said ? `<button class="btn main" data-go="again">Hide another fault</button><button class="btn" data-go="end">Back to the circuit</button>` : `<button class="btn" data-go="end">${T ? 'Skip this one' : 'Give up'}</button>`;
+        box.innerHTML = `<p role="status">${F.said || (F.note || '') + (S.tab === 'sch' ? 'This is the plan: how the circuit should be. Measure on the breadboard.' : `One part is broken or has the wrong value. Measure voltages and try the controls. When you know which part it is, press it and say so.${T ? '' : ' The voltages of a healthy circuit are under “Check yours with a multimeter”.'}`)}</p><div class="row">${two}</div>`;
+        return;
+      }
       if (S.tab === 'sch') { box.innerHTML = '<p>Red wires are near the battery’s + voltage, blue wires are near 0 V. The moving dots are current. Press a probe and then a wire to measure.</p>'; return; }
       if (S.tab === 'bb' && !S.stepping) { box.innerHTML = '<p>This is the finished circuit. Press any part to measure it, change its value or turn it around.</p><button class="btn main" data-go="start">Build it step by step</button>'; return; }
       const pb = S.tab === 'pb', list = pb ? steps : l.parts, k = pb ? S.sstep : S.step;
@@ -381,6 +461,8 @@
     $('#steps').onclick = e => {
       const g = e.target.closest('[data-go]'); if (!g) return;
       const a = g.dataset.go, pb = S.tab === 'pb';
+      if (a === 'end') { if (T) T.answer(false, ''); else if (S.fault.said) endFault(); else { S.fault.said = 'The answer: ' + P.faultSays(l, [S.fault.id, S.fault.x]); stepbar(); inspect(); } return; }
+      if (a === 'again') { startFault(); return; }
       if (a === 'flip') S.side = (S.side || steps[S.sstep].side) === 'under' ? 'top' : 'under';
       else if (pb) { S.side = null; S.sstep = a === 'back' ? S.sstep - 1 : (S.sstep + 1) % steps.length; saved.solder[l.id] = S.sstep; }
       else if (a === 'start') { S.stepping = true; if (S.step >= l.parts.length - 1) S.step = 0; }
@@ -393,6 +475,25 @@
       const f = $(`#steps [data-go="${a}"]`) || $('#steps .main'); if (f && !f.disabled) f.focus({ preventScroll: true });
     };
 
+    // ---- a hidden fault
+    function startFault(f) {
+      const [id, x] = f || P.faultFor(l, S.fault && [S.fault.id]);
+      S.fault = { id, x, left: T ? 1 : 2 }; S.sel = null; S.stepping = false; S.tab = 'bb'; b.mods = {}; b.upto = Infinity;
+      b.hidden = { [id]: x === 'gone' ? { gone: true } : { value: x } };
+      setCtl(atRest()); change();
+      if (!T) $('.bench').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+    }
+    function endFault() { S.fault = null; b.hidden = null; S.sel = null; setCtl(atRest()); change(); }
+    function accuse(p) {
+      const F = S.fault, ok = p.id === F.id;
+      if (T) { T.answer(ok, p.type === 'W' ? `the wire from ${p.at[0]} to ${p.at[1]}` : p.id); return; }
+      if (ok) { F.said = 'Found it. ' + P.faultSays(l, [F.id, F.x]); P.passed(l, 'fault'); } else if (--F.left) F.note = `${p.type === 'W' ? 'That wire' : p.id} is fine. You have one more try. `; else F.said = `${p.type === 'W' ? 'That wire' : p.id} is fine too. ${P.faultSays(l, [F.id, F.x])}`;
+      S.sel = null; stepbar(); inspect(); mark();
+      $('#steps').scrollIntoView({ block: 'nearest' });
+    }
+    // everything as it was when the page opened
+    const atRest = () => { const c = { ...l.ctl }; for (const p of l.parts) if (HOLD.includes(p.type)) c[p.id] = 0; return c; };
+
     // ---- probes
     function probes() {
       $('#p-red').textContent = D.spot(b.probe).replace(', column ', ' '); $('#p-black').textContent = D.spot(b.black).replace(', column ', ' ');
@@ -401,10 +502,9 @@
       $('#armsay').textContent = S.arm ? `Now press a ${S.tab === 'sch' ? 'wire' : 'hole'} for the ${S.arm} probe.` : 'Press a probe, then a hole on the board.';
       const svg = $('svg', stage);
       if (S.tab === 'bb') {
-        const one = (h, c, d) => { const q = Z.hole(h), u = q.y < 100 ? 1 : -1; return `<g pointer-events="none" stroke-linecap="round"><path d="M${q.x} ${q.y}l${10 * d} ${14 * u}" stroke="#8f9a9f" stroke-width="4.5"/><path d="M${q.x + 10 * d} ${q.y + 14 * u}l${30 * d} ${42 * u}" stroke="#0006" stroke-width="14"/><path d="M${q.x + 10 * d} ${q.y + 14 * u}l${30 * d} ${42 * u}" stroke="${c}" stroke-width="11"/></g>`; };
-        $('.probes', svg).innerHTML = one(b.black, '#22292c', 1) + one(b.probe, '#e0302a', 1);
+        $('.probes', svg).innerHTML = probeSvg(b);
         $('.probes', svg).setAttribute('opacity', S.stepping && !S.arm ? 0.3 : 1);
-      } else if (S.tab === 'sch') {
+      } else if (S.tab === 'sch' && !S.fault) {
         $$('.pmark', svg).forEach(x => x.remove());
         for (const [h, c] of [[b.black, '#22292c'], [b.probe, '#e0302a']]) {
           const n = b.netOf(h), p = b.sn.pins.find(q => n >= 0 && b.netOf(l.parts.find(x => x.id === q.id).at[q.pin]) === n); if (!p) continue;
@@ -413,13 +513,12 @@
         }
       }
     }
-    $$('[data-arm]').forEach(a => { a.onclick = () => { S.arm = S.arm === a.dataset.arm ? null : a.dataset.arm; probes(); if (S.arm && (stage.getBoundingClientRect().top < 60 || stage.getBoundingClientRect().top > innerHeight - 200)) stage.scrollIntoView({ block: 'center' }); }; });
+    $$('[data-arm]').forEach(a => { a.onclick = () => { S.arm = S.arm === a.dataset.arm ? null : a.dataset.arm; if (S.fault && S.tab === 'sch') { S.tab = 'bb'; draw(); } probes(); if (S.arm && (stage.getBoundingClientRect().top < 60 || stage.getBoundingClientRect().top > innerHeight - 200)) stage.scrollIntoView({ block: 'center' }); }; });
     const place = h => { if (S.arm === 'red') { b.probe = h; b.showProbe = true; $('#chp') && $('#chp').classList.add('on'); } else b.black = h; S.arm = null; probes(); };
     function aim(e) {
       const svg = $('svg', stage), m = svg.getScreenCTM().inverse(), q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
       if (S.tab === 'bb') {
-        let best = null, d = 400;
-        for (const r in Z.ROW_Y) { const c = clamp(Math.round((q.x - Z.X0) / Z.P), 1, Z.COLS), k = (Z.X0 + c * Z.P - q.x) ** 2 + (Z.ROW_Y[r] - q.y) ** 2; if (k < d) { d = k; best = r + c; } }
+        const best = nearest(svg, e);
         if (best) place(best);
       } else if (S.tab === 'sch') {
         let best = -1, d = 500;
@@ -433,47 +532,28 @@
     }
 
     // ---- pressing parts
-    const press = (id, on) => { b.set(id, on ? 1 : 0); $$(`[data-hold="${id}"]`).forEach(x => x.classList.toggle('down', on)); };
-    const latch = $('#latch');
-    function hold(id) { if (latch && latch.checked) press(id, !b.ctl[id]); else { press(id, true); hold.id = id; } }
-    const release = () => { if (hold.id && !(latch && latch.checked)) press(hold.id, false); hold.id = null; };
+    const { press, hold, release, setCtl } = controls(b, stage);
     live.release = release;
-    if (latch) latch.onchange = () => { if (!latch.checked) l.parts.forEach(p => b.ctl[p.id] === 1 && ['SW', 'TOUCH', 'LOOP'].includes(p.type) && press(p.id, false)); };
-    $$('[data-hold]').forEach(x => {
-      x.onpointerdown = e => { e.preventDefault(); x.focus(); hold(x.dataset.hold); };
-      x.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); hold(x.dataset.hold); } };
-      x.onkeyup = e => { if (e.key === ' ' || e.key === 'Enter') release(); };
-      x.onblur = release; x.oncontextmenu = e => e.preventDefault();
-    });
     stage.onpointerdown = e => {
       if (S.arm) { e.preventDefault(); aim(e); return; }
       const g = e.target.closest('.part, .sym'); if (!g || S.tab === 'pb') return;
       const p = l.parts.find(x => x.id === g.dataset.p);
-      if (['SW', 'TOUCH', 'LOOP'].includes(p.type)) { e.preventDefault(); hold(p.id); }
+      if (HOLD.includes(p.type)) { e.preventDefault(); hold(p.id); }
     };
     stage.onclick = e => { const g = e.target.closest('.part, .sym'); if (!g || S.tab === 'pb') return; S.sel = g.dataset.p; inspect(); mark(); };
-    stage.onkeydown = e => { const g = e.target.closest('.part'); if (!g || (e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); const p = l.parts.find(x => x.id === g.dataset.p); if (['SW', 'TOUCH', 'LOOP'].includes(p.type)) { if (!e.repeat) hold(p.id); } else { S.sel = p.id; inspect(); mark(); } };
+    stage.onkeydown = e => { const g = e.target.closest('.part'); if (!g || (e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); const p = l.parts.find(x => x.id === g.dataset.p); if (HOLD.includes(p.type)) { if (!e.repeat) hold(p.id); } else { S.sel = p.id; inspect(); mark(); } };
     stage.onkeyup = release;
-
-    // ---- sliders
-    const word = (p, v) => ({ POT: Math.round(v * 100) + ' %', LDR: `${v < 10 ? v.toFixed(1) : Math.round(v)} lux, ${D.fmt('R', Z.ldrOhms(v))}`, NTC: `${v} °C, ${D.fmt('R', Z.ntcOhms(v))}`, MIC: v ? Math.round(v * 30) + ' mV' : 'Silent', BAT: (+v).toFixed(1) + ' V' })[p.type];
-    function slider(p, v) {
-      b.set(p.id, v); const o = $('#o-' + p.id); if (o) o.textContent = word(p, v);
-      if (p.type === 'LDR') stage.style.setProperty('--dark', clamp(70 - Math.log10(v) * 30, 0, 70) + '%');
-    }
-    const toCtl = (p, x) => (p.type === 'POT' || p.type === 'MIC' ? x / 100 : p.type === 'LDR' ? Math.pow(10, x / 100 * 3) : +x), fromCtl = (p, v) => (p.type === 'POT' || p.type === 'MIC' ? v * 100 : p.type === 'LDR' ? Math.log10(v) / 3 * 100 : v);
-    $$('[data-c]').forEach(x => { const p = l.parts.find(y => y.id === x.dataset.c); x.oninput = () => slider(p, toCtl(p, +x.value)); slider(p, b.ctl[p.id] === undefined ? toCtl(p, +x.value) : b.ctl[p.id]); });
-    function setCtl(c) {
-      for (const id in c) {
-        const p = l.parts.find(x => x.id === id);
-        if (['SW', 'TOUCH', 'LOOP'].includes(p.type)) { if (latch) latch.checked = !!c[id]; press(id, !!c[id]); } else { slider(p, c[id]); const x = $('#c-' + id); if (x) x.value = fromCtl(p, c[id]); }
-      }
-    }
 
     // ---- selected part
     function inspect() {
       const box = $('#insp'), p = l.parts.find(x => x.id === S.sel);
-      if (!p) { box.innerHTML = ''; return; }
+      if (!p || (S.fault && S.fault.said)) { box.innerHTML = ''; return; }
+      if (S.fault) {
+        const [t, x] = D.describe(p, saved.npn, l.names);
+        box.innerHTML = `<h2>${t}</h2><p class="small">In the plan: ${x}</p><p class="row"><button class="btn main wide">This is the faulty part</button></p>`;
+        box.onclick = e => { if (e.target.closest('button')) { box.onclick = null; accuse(p); } };
+        return;
+      }
       const m = b.mods[p.id] || {}, list = { R: KIT_R, C: KIT_C, CC: KIT_CC, POT: KIT_P }[p.type], v = m.value === undefined ? p.value : m.value;
       const opts = list && [...new Set([...list, p.value, v])].sort((a, c) => a - c);
       const [t, x] = D.describe(p, saved.npn, l.names);
@@ -495,6 +575,7 @@
       x.onclick = () => {
         const t = l.tries[+x.dataset.try], on = x.getAttribute('aria-pressed') !== 'true';
         $$('[data-try]').forEach(y => { y.setAttribute('aria-pressed', 'false'); y.nextElementSibling.hidden = true; y.textContent = l.tries[+y.dataset.try].name; });
+        if (S.fault) endFault();
         b.mods = {}; S.stepping = false;
         if (S.tab === 'pb') S.tab = 'bb';
         if (on) { for (const id in t.set) b.mods[id] = { ...t.set[id] }; x.setAttribute('aria-pressed', 'true'); x.nextElementSibling.hidden = false; x.textContent = 'Undo: ' + t.name; setCtl(t.ctl || {}); } else { const c = { ...l.ctl }; for (const id in t.ctl || {}) if (c[id] === undefined) c[id] = 0; setCtl(c); }
@@ -525,27 +606,18 @@
     // ---- the rest
     $('.tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { S.tab = t.dataset.tab; S.arm = null; draw(); b.rebuild(); } };
     $('.tabs').onkeydown = e => { const o = ['bb', 'sch', 'pb'], d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { S.tab = o[(o.indexOf(S.tab) + d + 3) % 3]; S.arm = null; draw(); b.rebuild(); $('#tab-' + S.tab).focus(); } };
-    const snd = $('#snd');
-    if (snd) { const show = () => { snd.textContent = audio.on ? 'Turn sound off' : 'Turn sound on'; snd.setAttribute('aria-pressed', audio.on); }; snd.onclick = () => { sound(!audio.on); show(); }; show(); }
-    $('#done').onclick = () => { if (saved.done[l.id]) delete saved.done[l.id]; else saved.done[l.id] = 1; save(); const y = scrollY; project(l); scrollTo(0, y); };
+    soundButton($('#sndbox'), loud);
+    if (!T) P.checks(l, { fault: () => startFault(), mods: () => (S.fault ? null : b.mods) });
+    if (!T) $('#done').onclick = () => { if (saved.done[l.id]) delete saved.done[l.id]; else saved.done[l.id] = 1; save(); const y = scrollY; project(l); scrollTo(0, y); };
 
-    let shown = '';
     function refresh() {
       if (b.changed) { b.changed = false; change(); }
-      // A DC meter shows the average. Fast waves need a steadier one than slow circuits do.
-      const v = b.meter, at = b.probe + b.black, fresh = live.at !== at || !Number.isFinite(live.avg);
-      live.at = at;
-      live.avg = fresh || (l.rate >= 1 && Math.abs(v - live.avg) > 1.5) ? v : live.avg + (v - live.avg) * (l.rate < 1 ? 0.06 : 0.25);
-      if (S.tab !== 'pb') live.volt.textContent = Number.isFinite(live.avg) ? (Math.abs(live.avg) < 0.005 ? 0 : live.avg).toFixed(2) : '– –';
-      const w = [...b.notes.values()].map(t => `<p>${t}</p>`).join('');
-      if (w !== shown) { shown = w; live.warn.innerHTML = w; }
-      const now = $('#now'), p = S.sel && b.byId.get(S.sel);
-      if (now) {
-        const amp = i => (Math.abs(i) < 1e-6 ? '0 mA' : Math.abs(i) < 1e-4 ? (i * 1e6).toFixed(1) + ' µA' : (i * 1e3).toFixed(Math.abs(i) < 0.01 ? 2 : 1) + ' mA');
-        now.textContent = !p ? '' : p.n.length === 2 ? `${Math.abs(b.c.v[p.n[0]] - b.c.v[p.n[1]]).toFixed(2)} V across it, ${amp(Math.abs(p.a[0]))} through it` : p.type === 'NPN' ? `Base ${amp(p.a[1])}, collector ${amp(p.a[2])}` : p.type === 'SW' ? (p.on ? 'Closed' : 'Open') : '';
-      }
+      if (S.tab !== 'pb') showMeter(b);
+      showNotes(b);
+      if (!S.fault) showNow(b, S.sel);
     }
     draw(); inspect();
+    if (T) startFault(T.fault);
   }
 
   // --- static pages: soldering, bench guide, parts -----------------------------------------------------------
@@ -636,20 +708,26 @@
     ready(); live = null;
   }
 
+  // --- checks, final test, blank board and mastery page live in prove.js -----------------------------------------
+  const prove = Z.prove({ $, $$, esc, clamp, calm, view, saved, save, Bench, HOLD, project, controlRows, controls, probeSvg, nearest, showMeter, showNotes, showNow, soundButton,
+    get live() { return live; }, run(o) { live = o; }, still() { live = null; } });
+
   // --- routing and the frame loop ---------------------------------------------------------------------------
   let here = null;
   function route() {
-    const h = location.hash.slice(1), l = lesson(h), to = l ? 'lesson' : ({ soldering: 1, bench: 1, parts: 1 })[h] ? h : 'home';
+    const h = location.hash.slice(1), l = lesson(h), brief = Z.BRIEFS.find(x => x.id === h), own = h === 'own' || brief;
+    const pages = { home, soldering, bench, parts, mastery: prove.mastery, test: prove.test }, to = l ? 'lesson' : own ? 'design' : h !== 'home' && Object.hasOwn(pages, h) ? h : 'home';
     if (live && live.release) live.release();
-    sound(audio.on && !!l);
+    sound(audio.on && !!(l || own)); view.onkeydown = null;
     if (to !== 'home' || here !== 'home') {
       live = null; here = to;
-      if (l) project(l); else ({ home, soldering, bench, parts })[to]();
-      document.title = l ? `${l.title} · Zero to Circuit` : 'Zero to Circuit';
+      if (l) project(l); else if (own) prove.design(brief); else pages[to]();
+      const name = l ? l.title : brief ? brief.title : { own: 'Blank board', mastery: 'Mastery', test: 'Final test' }[h];
+      document.title = name ? `${name} · Zero to Circuit` : 'Zero to Circuit';
       scrollTo(0, 0);
     }
     const el = to === 'home' && h && document.getElementById(h); if (el) el.scrollIntoView();
-    $$('header.top a').forEach(a => { if (a.getAttribute('href') === '#' + (l ? '' : h)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    $$('header.top a').forEach(a => { if (a.getAttribute('href') === '#' + (l ? '' : own || h === 'test' ? 'mastery' : h)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   }
   let last = performance.now();
   function frame(now) {

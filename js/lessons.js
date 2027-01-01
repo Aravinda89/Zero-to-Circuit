@@ -1,5 +1,5 @@
 /*
- * The 16 projects. parts[] is in build order, and is also the circuit the simulator runs.
+ * The 19 projects. parts[] is in build order, and is also the circuit the simulator runs.
  * sch holds the schematic: part positions on a grid, then wires as "x,y x,y ...".
  * test/lessons.test.js checks that both describe the same circuit.
  */

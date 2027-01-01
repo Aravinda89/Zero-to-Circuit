@@ -88,8 +88,7 @@
       return line(a, b) + `<g transform="translate(${c.x} ${c.y}) rotate(${ang(a, b)})"><ellipse rx="18" ry="8" fill="#d89a3e" stroke="#8d5f1d"/></g>` + text(c.x, c.y + 3.5, capCode(val(p, m)), { c: '#3a2508', s: 10 }) + pin(a) + pin(b);
     },
     NPN(p, h, m, o) {
-      const c = h[1], up = (o.npn === 'CBE') !== !!(m && m.flip);
-      const ids = m && m.flip ? 'CBE' : 'EBC';
+      const c = h[1], f = !!(m && m.flip) !== !!p.turned, up = (o.npn === 'CBE') !== f, ids = f ? 'CBE' : 'EBC';   // turned: placed the other way on the blank board
       return h.map(pin).join('') + `<g transform="translate(${c.x} ${c.y}) rotate(${up ? 180 : 0})"><path d="M-16.5 11L16.5 11A19.8 19.8 0 1 0 -16.5 11Z" fill="#23282b" stroke="#0a0d0e"/><path d="M-16.5 11H16.5" stroke="#727c81" stroke-width="2.5"/></g>` +
         [0, 1, 2].map(k => text(c.x + (k - 1) * 12, c.y + (up ? -1 : 8), ids[k], { s: 10.5, c: '#ffe9a6' })).join('') + text(c.x, c.y + (up ? 12 : -5), p.id, { s: 10 });
     },
@@ -160,7 +159,7 @@
   }
   const waves = (x, y, r) => `<g class="waves" opacity="0" fill="none" stroke="#f5b800" stroke-width="4" stroke-linecap="round">${[0, 1].map(k => `<path d="M${x - (r + k * 11) * 0.5} ${y - (r + k * 11) * 0.87}A${r + k * 11} ${r + k * 11} 0 0 1 ${x + (r + k * 11) * 0.5} ${y - (r + k * 11) * 0.87}"/>`).join('')}</g>`;
   function to220(p, h, m, ids) {
-    const c = h[1], f = m && m.flip;
+    const c = h[1], f = !!(m && m.flip) !== !!p.turned;
     const s = f ? ids.split('').reverse().join('') : ids;
     return h.map(pin).join('') + `<g transform="translate(${c.x} ${c.y}) rotate(${f ? 180 : 0})"><rect x="-39" y="-20" width="78" height="8" fill="#b9c2c6" stroke="#6b767b"/><rect x="-39" y="-12" width="78" height="27" rx="2" fill="#23282b" stroke="#0a0d0e"/></g>` +
       text(c.x, c.y + (f ? 10 : -1), p.value, { s: 11 }) + [0, 1, 2].map(k => text(c.x + (k - 1) * 20, c.y + (f ? -2 : 11), s[k], { s: 10.5, c: '#ffe9a6' })).join('');
@@ -352,9 +351,9 @@
       case 'CC': return [`${p.id}, ${fmt('CC', p.value)} ceramic capacitor`, `Marked ${capCode(p.value)}. Legs in ${h[0]} and ${h[1]}, either way round.`];
       case 'LED': return [`${p.id}, ${p.color} LED`, `Long leg (+) in ${h[0]}. Short leg, on the flat side, in ${h[1]}.`];
       case 'D': return [`${p.id}, ${p.value} diode`, `The end with the band goes in ${h[1]}, the other end in ${h[0]}.`];
-      case 'NPN': return [`${p.id}, ${NPNS[npn]} transistor`, `Flat side facing ${npn === 'CBE' ? 'away from you, towards row j' : 'you, towards row a'}. Emitter in ${h[0]}, base in ${h[1]}, collector in ${h[2]}.`];
-      case 'NMOS': return [`${p.id}, ${p.value} MOSFET`, `Printed side facing you. Gate in ${h[0]}, drain in ${h[1]}, source in ${h[2]}.`];
-      case 'REG5': return [`${p.id}, 7805 regulator`, `Printed side facing you. IN in ${h[0]}, GND in ${h[1]}, OUT in ${h[2]}.`];
+      case 'NPN': return [`${p.id}, ${NPNS[npn]} transistor`, `Flat side facing ${(npn === 'CBE') !== !!p.turned ? 'away from you, towards row j' : 'you, towards row a'}. Emitter in ${h[0]}, base in ${h[1]}, collector in ${h[2]}.`];
+      case 'NMOS': return [`${p.id}, ${p.value} MOSFET`, `Printed side facing ${p.turned ? 'away from you' : 'you'}. Gate in ${h[0]}, drain in ${h[1]}, source in ${h[2]}.`];
+      case 'REG5': return [`${p.id}, 7805 regulator`, `Printed side facing ${p.turned ? 'away from you' : 'you'}. IN in ${h[0]}, GND in ${h[1]}, OUT in ${h[2]}.`];
       case 'SW': return [`${p.id}, push button${names && names[p.id] ? ` (${names[p.id]})` : ''}`, `Across the middle channel, legs in ${h[1]}, ${h[3]}, ${h[0]} and ${h[2]}.`];
       case 'POT': return [`${p.id}, ${fmt('POT', p.value)} potentiometer`, `Three pins in ${h.slice().sort().join(', ')}. The middle pin is the wiper.`];
       case 'LDR': return [`${p.id}, light sensor (LDR)`, `Legs in ${h[0]} and ${h[1]}, either way round.`];
