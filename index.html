@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zero to Circuit</title>
+<meta name="claude:search" content="Interactive electronics course from beginner to advanced. 19 projects, each with a live breadboard simulator, schematic, step-by-step build, multimeter checks and a solder board layout. Includes games, a mini piano, electronic dice, a soldering trainer, a resistor colour decoder and a parts checklist. Ends with mastery checks, fault finding, a blank board for your own designs and a final test. White breadboards on a teal work mat with yellow accents.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e6b73'/%3E%3Cpath d='M3 16h6l2-6 4 12 4-12 2 6h8' fill='none' stroke='%23ffcf33' stroke-width='2.6' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#"><svg viewBox="0 0 64 20" aria-hidden="true"><path d="M1 10h12l4-8 8 16 8-16 8 16 4-8h18" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>Zero to Circuit</a>
+  <nav aria-label="Main"><a href="#">Projects</a><a href="#soldering">Soldering</a><a href="#bench">Bench guide</a><a href="#parts">My parts</a><a href="#mastery">Mastery</a></nav>
+</div></header>
+<main id="view"><noscript><p class="wrap">This course needs JavaScript for its simulator.</p></noscript></main>
+
+<template id="t-soldering">
+  <section class="band mat"><div class="wrap">
+    <header class="title"><div><h1>Practise a solder joint</h1><p>Get the timing right here, then do ten real ones on scrap board before your first project.</p></div></header>
+    <div class="work">
+      <div class="left"><div class="stage joint"><svg id="joint" viewBox="0 0 420 290" role="img" aria-label="Side view of a solder joint: the iron touches the pad and the leg, and solder is fed from the other side">
+        <rect x="20" y="194" width="380" height="42" fill="#cb9a55"/><rect x="20" y="194" width="380" height="5" fill="#dfb77b"/>
+        <rect id="j-pad" x="146" y="187" width="56" height="8"/><rect id="j-pad2" x="218" y="187" width="56" height="8"/>
+        <rect x="203" y="194" width="14" height="42" fill="#3a2a16"/><rect x="205" y="92" width="10" height="176" rx="3" fill="#b4bec3"/>
+        <path id="j-fill" stroke="#8f9a9f"/>
+        <circle id="j-ball" cx="176" cy="160" r="0" fill="#a5adb0" stroke="#7d888d"/>
+        <g id="j-tool"><path d="M200 184L150 118L128 134Z" fill="#c98b4c"/><path d="M150 118L128 134L68 50L96 30Z" fill="#8f9a9f"/><path d="M96 30L68 50L30 -4L58 -24Z" fill="#ffcf33"/></g>
+        <g id="j-wire"><path d="M219 176Q280 130 404 60" fill="none" stroke="#dfe5e7" stroke-width="7" stroke-linecap="round"/></g>
+        <text x="292" y="258" fill="currentColor" font-size="14">circuit board</text><text x="226" y="106" fill="currentColor" font-size="14">leg</text><text x="280" y="190" fill="currentColor" font-size="14">copper pad</text>
+      </svg></div></div>
+      <aside class="panel">
+        <p id="jsay" role="status" aria-live="polite"></p>
+        <div class="gauge" id="j-tp"><span>Pad</span><output id="j-np"></output><i></i></div>
+        <div class="gauge" id="j-tl"><span>Leg</span><output id="j-nl"></output><i></i></div>
+        <button class="hold" id="j-iron" aria-pressed="false"></button>
+        <button class="hold alt" id="j-feed">Hold to feed solder</button>
+        <button class="btn wide" id="j-again">Start a new joint</button>
+      </aside>
+    </div>
+  </div></section>
+  <section class="band"><div class="wrap"><h2>What your joints should look like</h2>
+    <ul class="joints">
+      <li class="good"><svg viewBox="0 0 120 90" aria-hidden="true"><rect y="62" width="120" height="18" fill="#cb9a55"/><rect x="28" y="57" width="64" height="6" fill="#c77a3c"/><rect x="56" y="10" width="8" height="74" fill="#aab4b9"/><path d="M28 57Q52 54 55 24H65Q68 54 92 57Z" fill="#d6dee1" stroke="#8f9a9f"/></svg><h3>Good</h3><p>Smooth, shaped like a small volcano, covers the pad.</p></li>
+      <li><svg viewBox="0 0 120 90" aria-hidden="true"><rect y="62" width="120" height="18" fill="#cb9a55"/><rect x="28" y="57" width="64" height="6" fill="#c77a3c"/><rect x="56" y="10" width="8" height="74" fill="#aab4b9"/><path d="M40 57Q30 34 52 32L68 30Q92 36 80 57Z" fill="#9aa2a5" stroke="#6b767b"/></svg><h3>Cold</h3><p>Dull and lumpy. Reheat until it flows, then add a little fresh solder.</p></li>
+      <li><svg viewBox="0 0 120 90" aria-hidden="true"><rect y="62" width="120" height="18" fill="#cb9a55"/><rect x="28" y="57" width="64" height="6" fill="#c77a3c"/><rect x="56" y="10" width="8" height="74" fill="#aab4b9"/><path d="M50 57Q54 54 56 46H64Q66 54 70 57Z" fill="#d6dee1" stroke="#8f9a9f"/></svg><h3>Too little</h3><p>Bare copper shows. Heat it again and feed more.</p></li>
+      <li><svg viewBox="0 0 120 90" aria-hidden="true"><rect y="62" width="120" height="18" fill="#cb9a55"/><rect x="28" y="57" width="64" height="6" fill="#c77a3c"/><rect x="56" y="10" width="8" height="74" fill="#aab4b9"/><path d="M26 57C2 20 40 12 60 12S118 20 94 57Z" fill="#d6dee1" stroke="#8f9a9f"/></svg><h3>Too much</h3><p>A round ball hides the joint. Soak some up with solder wick.</p></li>
+      <li><svg viewBox="0 0 120 90" aria-hidden="true"><rect y="62" width="120" height="18" fill="#cb9a55"/><rect x="8" y="57" width="42" height="6" fill="#c77a3c"/><rect x="70" y="57" width="42" height="6" fill="#c77a3c"/><rect x="25" y="14" width="8" height="70" fill="#aab4b9"/><rect x="87" y="14" width="8" height="70" fill="#aab4b9"/><path d="M8 57Q24 54 25 30H33Q40 44 60 44T87 30H95Q96 54 112 57Z" fill="#d6dee1" stroke="#8f9a9f"/></svg><h3>Bridge</h3><p>Two pads are joined. Drag a clean iron tip between them.</p></li>
+    </ul></div></section>
+  <section class="band tint"><div class="wrap two">
+    <div><h2>One joint, four moves</h2><ol>
+      <li><b>Clean and tin.</b> Wipe the hot tip on a damp sponge or brass wool, then melt a little solder on it until it shines.</li>
+      <li><b>Heat both parts.</b> Touch the pad and the leg at the same time. Wait about two seconds.</li>
+      <li><b>Feed the joint.</b> Push solder in from the other side. It should melt on the metal, not on the iron. Stop when the pad is covered.</li>
+      <li><b>Solder away, then iron away.</b> In that order. Keep everything still for two seconds.</li></ol>
+      <p>Trim the leg with cutters just above the joint. Hold the end, because it flies off.</p>
+      <h2>Iron temperature</h2><dl class="sums"><div><dt>Leaded solder, 60/40 or 63/37</dt><dd>320 to 350 °C</dd></div><div><dt>Lead-free solder</dt><dd>350 to 380 °C</dd></div><div><dt>Solder wire</dt><dd>0.6 to 0.8 mm, with a rosin core</dd></div></dl>
+      <p>Leaded solder is easier to learn with. Never use plumber’s solder or acid flux, because they corrode the board.</p></div>
+    <div><h2>Stay safe</h2><ul>
+      <li>The tip is over 300 °C. Always put the iron back in its stand, and hold it only by the handle.</li>
+      <li>Wear glasses. Flux can spit, and cut legs fly.</li>
+      <li>Work near an open window or a fan that pulls the smoke away from your face.</li>
+      <li>Wash your hands before you eat, especially after using leaded solder.</li>
+      <li>Work on wood or a heat-proof mat. Unplug the iron when you leave the room.</li>
+      <li>Burned yourself? Cool running water for 20 minutes. See a doctor for anything larger than a coin.</li></ul>
+      <h2>Taking a part off</h2><p>Lay solder wick on the joint and press the iron on top until the wick soaks the solder up. Or heat the joint and use a solder sucker. If the old joint will not melt, add a little fresh solder first.</p></div>
+  </div></section>
+  <section class="band"><div class="wrap two">
+    <div><h2>From breadboard to solder board</h2><p>A breadboard has metal strips hidden inside. Plain perfboard has none, so you make them yourself. Put each part in the same hole position as on the breadboard, then join the legs of each column underneath.</p>
+      <p>Every project here has a <b>Solder it</b> view that shows the top, the underside and the order of work. The underside is mirrored for you, exactly as you see it when you turn the board over.</p></div>
+    <div><h2>Which board do you have?</h2><dl class="sums"><div><dt>Separate copper rings</dt><dd>Perfboard. Use the Solder it view as shown.</dd></div><div><dt>Same strips as a breadboard</dt><dd>Solderable breadboard. Copy the breadboard view and skip the joining step.</dd></div><div><dt>Long copper lines</dt><dd>Stripboard. Turn it so the lines run along the columns, and cut them along the middle channel.</dd></div></dl></div>
+  </div></section>
+</template>
+
+<template id="t-bench">
+  <section class="band mat"><div class="wrap">
+    <header class="title"><div><h1>Bench guide</h1><p>The things you look up while building.</p></div></header>
+    <div class="duo">
+      <section class="tile"><h2>Read a resistor</h2><svg id="rdraw" viewBox="0 0 320 100" role="img" aria-label="Resistor with the chosen colour bands"></svg><output id="rout" class="big"></output>
+        <div class="bandsel"><label for="r1">First band<select id="r1"></select></label><label for="r2">Second band<select id="r2"></select></label><label for="r3">Multiplier<select id="r3"></select></label></div>
+        <label class="field" for="rval">Or type a value<input id="rval" placeholder="4.7k" autocomplete="off"></label>
+        <p>Hold it with the gold band on the right. Five bands? Three digits come first, then the multiplier. If you are not sure, measure it.</p></section>
+      <section class="tile"><h2>Your NPN transistor</h2><svg id="qdraw" viewBox="0 0 360 182" role="img" aria-label="Pin order of the two common transistor families, flat side facing you"></svg>
+        <fieldset><legend>Which one do you have?</legend><label class="check" for="q-ebc"><input type="radio" name="npn" id="q-ebc" value="EBC"> 2N3904, PN2222, S8050 (E-B-C)</label><label class="check" for="q-cbe"><input type="radio" name="npn" id="q-cbe" value="CBE"> BC547, BC337, BC548 (C-B-E)</label></fieldset>
+        <p>Flat side facing you, legs down. Every drawing in the course follows your choice. Same-looking parts can differ: P2N2222A, for example, is C-B-E. Check the datasheet, or use the hFE socket on your multimeter.</p></section>
+    </div></div></section>
+  <section class="band"><div class="wrap two">
+    <div><h2>Inside a breadboard</h2><div class="xray" id="xray"></div><p>Holes on the same coloured line are joined. Each column of five is one connection, and the middle channel separates the upper five from the lower five. The long rails carry + and −.</p><p>On long boards the rails may have a gap in the middle. If the far end has no power, add a wire across the gap.</p></div>
+    <div><h2>Which way round?</h2><dl class="sums"><div><dt>LED</dt><dd>Long leg is +. The flat edge is −.</dd></div><div><dt>Electrolytic capacitor</dt><dd>Long leg is +. The stripe marks −. Reversed, it can burst.</dd></div><div><dt>Diode</dt><dd>The band marks the end that current comes out of.</dd></div><div><dt>Chip</dt><dd>Notch on the left: pin 1 is bottom left. Count anticlockwise.</dd></div><div><dt>7805</dt><dd>Printed side facing you: IN, GND, OUT.</dd></div><div><dt>Logic-level MOSFET</dt><dd>Printed side facing you: gate, drain, source.</dd></div><div><dt>Resistor, ceramic capacitor, LDR, thermistor</dt><dd>Either way.</dd></div></dl></div>
+  </div></section>
+  <section class="band tint"><div class="wrap two">
+    <div><h2>Using a multimeter</h2><dl class="sums">
+      <div><dt>Voltage</dt><dd>V ⎓, 20 V range. Power on. Touch the probes to two points, next to the part.</dd></div>
+      <div><dt>Resistance</dt><dd>Ω. Power off, and lift one leg of the part out of the circuit first.</dd></div>
+      <div><dt>Continuity</dt><dd>The beeper. Power off. It beeps when two points are joined.</dd></div>
+      <div><dt>Diode test</dt><dd>Red on the + leg. A silicon diode or transistor junction shows about 0.6, a red LED about 1.8.</dd></div>
+      <div><dt>Current</dt><dd>mA. The meter becomes part of the loop, so open the circuit and put the meter in the gap. Move the red lead back to VΩ when you finish.</dd></div></dl>
+      <p>Never measure current straight across a battery. It blows the meter’s fuse.</p></div>
+    <div><h2>When a circuit does not work</h2><ol>
+      <li><b>Feel.</b> Is anything hot? Disconnect the battery now.</li>
+      <li><b>Power.</b> Measure the battery, then the rails, then the + and − pins of each chip.</li>
+      <li><b>Direction.</b> Check every LED, electrolytic capacitor, transistor and chip.</li>
+      <li><b>Columns.</b> Compare each leg with the drawing. One column off is the most common mistake.</li>
+      <li><b>Halves.</b> Measure in the middle of the circuit. If it is right there, the fault is after that point. If not, it is before.</li>
+      <li><b>Swap.</b> Try another part of the same kind.</li></ol></div>
+  </div></section>
+  <section class="band"><div class="wrap two">
+    <div><h2>Keep it safe</h2><ul>
+      <li>Every project here runs from batteries: 9 V, or four AA cells. That cannot give you a shock.</li>
+      <li>Never connect these circuits to mains electricity, and never open anything that plugs into the wall. Capacitors inside stay dangerous after you unplug it.</li>
+      <li>Do not use loose lithium cells. A short circuit can start a fire.</li>
+      <li>Do not carry a 9 V battery in a pocket with keys or coins.</li>
+      <li>Disconnect the battery whenever you change something.</li></ul></div>
+    <div><h2>How close is the simulator?</h2><p>It solves the same circuit equations as professional tools, using typical values for each part. The layout you see is the layout it calculates.</p><p>Real parts vary. Resistors are within 5 %, electrolytic capacitors within 20 %, and transistor gain can be half or double. Expect your voltages to be within about 15 %, and timings within about 30 %.</p></div>
+  </div></section>
+</template>
+
+<template id="t-parts">
+  <section class="band mat"><div class="wrap"><header class="title"><div><h1>My parts</h1><p>Tick what is in your box. Parts are reused, so this is everything you need for all 19 projects. Your list is saved in this browser.</p></div></header>
+    <div class="ready"><div id="ready" role="status"></div><button class="btn main" id="copy">Copy shopping list</button></div></div></section>
+  <section class="band"><div class="wrap"><div class="plist" id="plist"></div>
+    <h2>Tools</h2><p>Breadboard with 30 or more columns, jumper wires in several colours, multimeter, soldering iron with a stand, thin rosin-core solder, solder wick, side cutters, wire strippers, perfboard and two 8-pin and one 16-pin chip sockets.</p></div></section>
+</template>
+
+<script src="js/solver.js"></script>
+<script src="js/board.js"></script>
+<script src="js/lessons.js"></script>
+<script src="js/expected.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/mastery.js"></script>
+<script src="js/faults.js"></script>
+<script src="js/prove.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
